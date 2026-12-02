@@ -22,9 +22,9 @@
   },
 
   "simulation": {
-    "n_rounds": 1,
+    "n_rounds": 100,
     "n_generations": 1e5,
-    "selection_strength": 0.1,
+    "selection_strength": 1.0,
     "reputation_step": 1.0,
     "reset_reputations": true,
     "reputation_fixpoint_tolerance": 1e-12,
