@@ -94,8 +94,11 @@ def build_model(params):
     abhängen (nicht vom Zustand).
 
       coop        (n,4): 1 - Strategie, d.h. Kooperationsentscheidung je Fall
-      assess      (n,4): Bewertung der Handlung je Fall (inkl. q bei Signaling)
+      assess      (n,4): Bewertung der Handlung je Fall (laut Reputationsmechanismus)
+      sig         (n,) : 1 für Virtue-Signaling-Strategien, sonst 0
       signal_cost (n,) : s für Signaling-Strategien, sonst 0
+      q                : Wahrscheinlichkeit, durch Signaling eine gute Reputation zu bekommen
+      bad_only         : True = s zahlt nur der Anteil mit schlechter Reputation
     """
     names = list(params["strategies"].keys())
     rmech = params["rmech"]
@@ -108,12 +111,14 @@ def build_model(params):
         [[rmech[S[i, j]][j] for j in range(4)] for i in range(len(names))],
         dtype=float
     )
-    assess = np.where(sig[:, None] & (assess == 0), q, assess)
 
     return {
         "coop": np.ascontiguousarray(1.0 - S, dtype=np.float64),
         "assess": np.ascontiguousarray(assess, dtype=np.float64),
+        "sig": np.ascontiguousarray(sig, dtype=np.float64),
         "signal_cost": np.ascontiguousarray(params["s"] * sig, dtype=np.float64),
+        "q": float(q),
+        "bad_only": bool(params.get("signal_cost_bad_only", False)),
         "b": float(params["b"]),
         "c": float(params["c"]),
     }
@@ -139,20 +144,38 @@ def _softmax(u, out):
 
 
 @njit(cache=True)
-def _round(shares, r, coop, assess, signal_cost, b, c, dt, pay, new_r):
+def _round(shares, r, coop, assess, signal_cost, sig, q, bad_only,
+           b, c, dt, pay, new_r, r_sig):
     """
-    Eine Runde bei festen Anteilen: Auszahlungen pay (bei Reputationen r) und
-    neue Reputationen new_r.
+    Eine Runde bei festen Anteilen. Ablauf:
 
-    Die vier Fälle (Donor-Reputation r_i, Population g) haben die
+      1. Start mit den Reputationen r (Anfangsbedingung bzw. Ende der Vorrunde).
+      2. Virtue Signaling: Signaler mit schlechter Reputation (Anteil 1 - r_i)
+         bekommen mit Wahrscheinlichkeit q eine gute:
+             r_sig_i = r_i + q * (1 - r_i)           (nur für Signaler)
+         Kosten s zahlen alle Signaler, bzw. mit bad_only nur der Anteil mit
+         schlechter Reputation (erwartete Kosten s * (1 - r_i)).
+      3. Treffen: Auszahlungen pay (bei den Reputationen r_sig) und
+         Reputationsupdate new_r aus den Handlungen (Mechanismus assess).
+         Wer nicht als Donor bewertet wird (1 - dt), behält r_sig.
+
+    Die vier Fälle (Donor-Reputation, Population g) haben die
     Wahrscheinlichkeiten  U[i,k] * Vg[k]  mit
-        U[i] = [r_i, r_i, 1-r_i, 1-r_i],   Vg = [g, 1-g, g, 1-g].
+        U[i] = [x_i, x_i, 1-x_i, 1-x_i],   Vg = [g, 1-g, g, 1-g].
     """
     n = shares.shape[0]
 
+    # --- 2. Virtue Signaling -------------------------------------------------
+    for i in range(n):
+        if sig[i] > 0.0:
+            r_sig[i] = r[i] + q * (1.0 - r[i])
+        else:
+            r_sig[i] = r[i]
+
+    # --- 3. Treffen ----------------------------------------------------------
     g = 0.0
     for i in range(n):
-        g += shares[i] * r[i]
+        g += shares[i] * r_sig[i]
 
     # s[k] = sum_i shares[i] * U[i,k] * coop[i,k]
     s0 = 0.0
@@ -160,14 +183,14 @@ def _round(shares, r, coop, assess, signal_cost, b, c, dt, pay, new_r):
     s2 = 0.0
     s3 = 0.0
     for i in range(n):
-        ri = r[i]
+        ri = r_sig[i]
         s0 += shares[i] * ri * coop[i, 0]
         s1 += shares[i] * ri * coop[i, 1]
         s2 += shares[i] * (1.0 - ri) * coop[i, 2]
         s3 += shares[i] * (1.0 - ri) * coop[i, 3]
 
     for i in range(n):
-        ri = r[i]
+        ri = r_sig[i]
         benefit = b * (ri * s0 + (1.0 - ri) * s1 + ri * s2 + (1.0 - ri) * s3)
         own = (
             ri * coop[i, 0] * g
@@ -175,7 +198,12 @@ def _round(shares, r, coop, assess, signal_cost, b, c, dt, pay, new_r):
             + (1.0 - ri) * coop[i, 2] * g
             + (1.0 - ri) * coop[i, 3] * (1.0 - g)
         )
-        pay[i] = benefit - c * own - signal_cost[i]
+
+        cost_s = signal_cost[i]
+        if bad_only:
+            cost_s = cost_s * (1.0 - r[i])          # Anteil mit schlechter Reputation vorher
+
+        pay[i] = benefit - c * own - cost_s
 
         F = (
             ri * assess[i, 0] * g
@@ -192,8 +220,8 @@ def _round(shares, r, coop, assess, signal_cost, b, c, dt, pay, new_r):
 
 
 @njit(cache=True)
-def _run_generation(shares, rep, coop, assess, signal_cost, b, c, dt,
-                    n_rounds, fix_tol, total_pay, traj, record, pay, new_r):
+def _run_generation(shares, rep, coop, assess, signal_cost, sig, q, bad_only, b, c, dt,
+                    n_rounds, fix_tol, total_pay, traj, record, pay, new_r, r_sig):
     """
     n_rounds Runden, Anteile fix. rep wird in place auf die End-Reputationen
     gesetzt, total_pay enthält die Summe der Auszahlungen.
@@ -211,7 +239,8 @@ def _run_generation(shares, rep, coop, assess, signal_cost, b, c, dt,
             traj[0, i] = rep[i]
 
     for k in range(n_rounds):
-        _round(shares, rep, coop, assess, signal_cost, b, c, dt, pay, new_r)
+        _round(shares, rep, coop, assess, signal_cost, sig, q, bad_only,
+               b, c, dt, pay, new_r, r_sig)
 
         stable = True
         for i in range(n):
@@ -227,7 +256,8 @@ def _run_generation(shares, rep, coop, assess, signal_cost, b, c, dt,
         if stable:
             remaining = n_rounds - k - 1
             if remaining > 0:
-                _round(shares, rep, coop, assess, signal_cost, b, c, dt, pay, new_r)
+                _round(shares, rep, coop, assess, signal_cost, sig, q, bad_only,
+               b, c, dt, pay, new_r, r_sig)
                 for i in range(n):
                     total_pay[i] += remaining * pay[i]
                 if record:
@@ -299,7 +329,7 @@ def _assess(shares, pay, share_change, rep_change,
 
 
 @njit(cache=True)
-def _simulate(shares0, rep0, coop, assess, signal_cost, b, c, dt,
+def _simulate(shares0, rep0, coop, assess, signal_cost, sig, q, bad_only, b, c, dt,
               n_rounds, n_generations, eta, reset, fix_tol,
               dom_thr, pay_tol, support_thr, share_tol, rep_tol, record):
     """
@@ -330,6 +360,7 @@ def _simulate(shares0, rep0, coop, assess, signal_cost, b, c, dt,
     total_pay = np.zeros(n)
     pay = np.zeros(n)
     new_r = np.zeros(n)
+    r_sig = np.zeros(n)
     mean_pay = np.zeros(n)
 
     outcome = 0
@@ -344,8 +375,8 @@ def _simulate(shares0, rep0, coop, assess, signal_cost, b, c, dt,
             for i in range(n):
                 rep[i] = rep0[i]
 
-        _run_generation(shares, rep, coop, assess, signal_cost, b, c, dt,
-                        n_rounds, fix_tol, total_pay, traj, record, pay, new_r)
+        _run_generation(shares, rep, coop, assess, signal_cost, sig, q, bad_only, b, c, dt,
+                        n_rounds, fix_tol, total_pay, traj, record, pay, new_r, r_sig)
 
         for i in range(n):
             mean_pay[i] = total_pay[i] / n_rounds
@@ -417,7 +448,7 @@ def warm_up():
     n = 2
     _simulate(
         np.array([0.5, 0.5]), np.array([0.5, 0.5]),
-        np.ones((n, 4)), np.ones((n, 4)), np.zeros(n),
+        np.ones((n, 4)), np.ones((n, 4)), np.zeros(n), np.zeros(n), 0.5, False,
         1.0, 0.5, 1.0, 2, 2, 0.1, True, 1e-12,
         1e-6, 1e-9, 1e-6, 1e-9, 1e-9, False,
     )
@@ -457,6 +488,7 @@ def solver(params, record_history=True, verbose=True):
      last_shares, last_rep, last_pay) = _simulate(
         shares0, rep0,
         model["coop"], model["assess"], model["signal_cost"],
+        model["sig"], model["q"], model["bad_only"],
         model["b"], model["c"],
         float(sim.get("reputation_step", 1.0)),
         int(sim.get("n_rounds", 10)),

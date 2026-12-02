@@ -3,26 +3,27 @@
     "b": 2.0,
     "c": 1.0,
     "s": 0.5,
-    "q": 1.0
+    "q": 0.9,
+    "signal_cost_bad_only": true
   },
 
   "reputation_mechanism": [
-    [1, 0, 1, 0],
+    [1, 1, 1, 1],
     [0, 1, 0, 0]
   ],
 
   "strategies": {
     "ALLC":    { "enabled": false, "share": 2, "reputation": 0.5 },
     "ALLC_VS": { "enabled": false, "share": 2, "reputation": 0.5 },
-    "ALLD":    { "enabled": true,  "share": 2, "reputation": 0.0 },
-    "ALLD_VS": { "enabled": true,  "share": 1, "reputation": 1.0 },
-    "DISC":    { "enabled": true,  "share": 1, "reputation": 1.0 },
+    "ALLD":    { "enabled": true,  "share": 1, "reputation": 0.5 },
+    "ALLD_VS": { "enabled": true,  "share": 1, "reputation": 0.5 },
+    "DISC":    { "enabled": true,  "share": 100, "reputation": 0.5 },
     "DISC_VS": { "enabled": false, "share": 2, "reputation": 0.5 }
   },
 
   "simulation": {
     "n_rounds": 100,
-    "n_generations": 100000,
+    "n_generations": 1e6,
     "selection_strength": 0.1,
     "reputation_step": 1.0,
     "reset_reputations": true,

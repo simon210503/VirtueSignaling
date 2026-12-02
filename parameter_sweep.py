@@ -43,7 +43,7 @@ N_WORKERS = None
 #      MAX_COMBINATIONS, bricht das Skript ab (Schutz vor Versehen: das
 #      vollständige Gitter wäre mehrere zehn Millionen Läufe groß).
 
-MAX_COMBINATIONS = 500_000
+MAX_COMBINATIONS = 50_000_000
 
 
 # Reputationsmechanismus: None steht für "*" (0 oder 1). Es werden alle
@@ -91,10 +91,11 @@ CANDIDATES = {
     "strategy_reputation": [0, 0.5, 1],
 
     # --- Simulationsparameter ---
-    "n_rounds": [1, 5, 10, 20, 50, 100],
+    "n_rounds": [1, 5, 10, 20, 50, 100, 1000],
     "selection_strength": [1e-2, 1e-1, 1.0],      # Schrittweite pro Generation (mittlere Auszahlung pro Runde)
-    "reputation_step": [0.25, 0.5, 1.0],           # 1.0 = volle Ersetzung, 0.5 = wie im Paper
+    "reputation_step": [0.5, 1.0],           # 1.0 = volle Ersetzung, 0.5 = wie im Paper
     "reset_reputations": [True, False],            # Reputationen je Generation zurücksetzen?
+    "signal_cost_bad_only": [False, True],         # s nur vom Anteil mit schlechter Reputation zahlen?
     "n_generations": [10_000, 100_000],            # Obergrenze (Einfluss auf "not_converged")
 }
 
@@ -102,16 +103,17 @@ CANDIDATES = {
 # Welche Parameter variiert werden. Zeile ein-/auskommentieren genügt.
 VARY = [
     # "b",
-    # "s",
+     "s",
      "q",
     # "c",
      "reputation_mechanism",
      "strategy_share",
      "strategy_reputation",
-    # "n_rounds",
+     "n_rounds",
     # "selection_strength",
     # "reputation_step",
     # "reset_reputations",
+    # "signal_cost_bad_only",
     # "n_generations",
 ]
 
@@ -129,6 +131,7 @@ def _targets(name, active_strategies):
         "selection_strength": [("simulation", "selection_strength")],
         "reputation_step": [("simulation", "reputation_step")],
         "reset_reputations": [("simulation", "reset_reputations")],
+        "signal_cost_bad_only": [("parameters", "signal_cost_bad_only")],
         "n_generations": [("simulation", "n_generations")],
     }
 
@@ -235,6 +238,44 @@ def format_parameter_value(value):
     return value
 
 
+def remove_nested_value(dictionary, keys):
+    """Entfernt einen verschachtelten Eintrag (falls vorhanden)."""
+
+    current = dictionary
+
+    for key in keys[:-1]:
+        current = current.get(key) if isinstance(current, dict) else None
+
+    if isinstance(current, dict):
+        current.pop(keys[-1], None)
+
+
+def save_base_config(base_config, variations, output_dir):
+    """
+    Speichert die Grundkonfiguration des Sweeps im Ergebnisordner:
+
+      base_config.json      alle Einstellungen, die der Sweep NICHT verändert
+                            (die variierten Parameter sind entfernt)
+      sweep_parameters.json die variierten Parameter mit ihren Werten
+    """
+
+    fixed = copy.deepcopy(base_config)
+
+    for keys in variations:
+        remove_nested_value(fixed, keys)
+
+    with open(output_dir / "base_config.json", "w", encoding="utf-8") as file:
+        json.dump(fixed, file, indent=4, ensure_ascii=False)
+
+    swept = {
+        make_parameter_label(keys): [format_parameter_value(v) for v in values]
+        for keys, values in variations.items()
+    }
+
+    with open(output_dir / "sweep_parameters.json", "w", encoding="utf-8") as file:
+        json.dump(swept, file, indent=4, ensure_ascii=False)
+
+
 # ==================================================
 # EINZELNER LAUF (läuft in einem Worker-Prozess)
 # ==================================================
@@ -298,6 +339,9 @@ def run_parameter_sweep():
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     output_dir = RESULTS_DIR / timestamp
     output_dir.mkdir(parents=True, exist_ok=True)
+
+    # Grundkonfiguration (alles, was der Sweep nicht variiert) mitspeichern
+    save_base_config(base_config, variations, output_dir)
 
     csv_file = output_dir / "summary.csv"
 
