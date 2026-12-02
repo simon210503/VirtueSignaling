@@ -92,7 +92,7 @@ CANDIDATES = {
     "strategy_reputation": [0.1, 0.5, 0.9],
 
     # --- Simulationsparameter ---
-    "n_rounds": [1, 5, 10, 20, 50, 100, 1000],
+    "n_rounds": [1, 5, 10, 20, 50, 100],
     "selection_strength": [1e-2, 1e-1, 1.0],      # Schrittweite pro Generation (mittlere Auszahlung pro Runde)
     "reputation_step": [0.5, 1.0],           # 1.0 = volle Ersetzung, 0.5 = wie im Paper
     "reset_reputations": [True, False],            # Reputationen je Generation zurücksetzen?
