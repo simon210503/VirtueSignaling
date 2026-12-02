@@ -82,13 +82,14 @@ CANDIDATES = {
     "c": [0.5, 1.0, 2.0],
     "s": [0.01, 0.1, 0.25, 0.5, 0.7, 0.8, 0.9],
     "q": [0.1, 0.25, 0.5, 0.7, 0.8, 0.9, 1.0],
+    "signal_cost_bad_only": [True, False],
 
     # --- Reputationsmechanismus ---
     "reputation_mechanism": expand_mechanism_template(MECHANISM_TEMPLATE),
 
     # --- Startbedingungen (gelten je für JEDE aktive Strategie, unabhängig) ---
     "strategy_share": [1, 2, 3, 5, 10, 100],
-    "strategy_reputation": [0, 0.5, 1],
+    "strategy_reputation": [0.1, 0.5, 0.9],
 
     # --- Simulationsparameter ---
     "n_rounds": [1, 5, 10, 20, 50, 100, 1000],
@@ -106,9 +107,10 @@ VARY = [
      "s",
      "q",
     # "c",
+     "signal_cost_bad_only"
      "reputation_mechanism",
      "strategy_share",
-     "strategy_reputation",
+    # "strategy_reputation",
      "n_rounds",
     # "selection_strength",
     # "reputation_step",

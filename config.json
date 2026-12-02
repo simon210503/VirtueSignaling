@@ -22,7 +22,7 @@
   },
 
   "simulation": {
-    "n_rounds": 100,
+    "n_rounds": 1,
     "n_generations": 1e6,
     "selection_strength": 0.1,
     "reputation_step": 1.0,
