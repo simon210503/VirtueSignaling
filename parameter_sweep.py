@@ -107,7 +107,7 @@ VARY = [
      "s",
      "q",
     # "c",
-     "signal_cost_bad_only"
+    # "signal_cost_bad_only"
      "reputation_mechanism",
      "strategy_share",
     # "strategy_reputation",
